@@ -1,47 +1,86 @@
-# Hearth Attack Buzzer
+# Heart Attack Buzzer
 
-This project is to replace our apartment's heart attack inducing door buzzer with a Matter compatible ESP32 device.
+An ESP32-C6 bridge for an apartment intercom. It watches the building's call signal and presents the call as a HomeKit doorbell alert, with a lock that can release the door.
 
-## Install ESP-IDF
-https://github.com/espressif/esp-idf
+The firmware is ESP-IDF 6.0.3 with the Espressif HomeKit SDK. The bridge is being ported to the current toolchain. The circuit that connects it to the intercom is not built yet.
 
-### ESP-IDF Commit
-Might be required but unsure, keeping it just in case: `6b1f40b9bfb91ec82fab4a60e5bfb4ca0c9b062f`.
+## Requirements
 
-## Notes
+- Linux with [Nix](https://nixos.org/download) and flakes enabled.
+- [direnv](https://direnv.net/) (optional, recommended).
+- An ESP32-C6 board attached over USB.
 
-`depot_tools` need to be checked out in a parent directory. https://commondatastorage.googleapis.com/chrome-infra-docs/flat/depot_tools/docs/html/depot_tools_tutorial.html#_setting_up
+Nothing else is installed by hand. ESP-IDF, the compiler, Python and the HomeKit SDK all come from `flake.nix`.
 
-```
-idf.py set-target esp32c6
-idf.py menuconfig --style default
-```
-
-## Development setup
+## Setup
 
 ```bash
-cd extlib/esp-idf
-./install.fish
-. export.fish
-export ESPPORT=/dev/ttyACM0
+git clone git@github.com:ubald/heart-attack-buzzer.git
+cd heart-attack-buzzer
+
+# With direnv
+direnv allow
+
+# Without direnv
+nix develop
 ```
 
-## Useful Commands
+## Build
 
-https://learn.microsoft.com/en-us/windows/wsl/connect-usb#attach-a-usb-device
+```bash
+nix develop -c idf.py set-target esp32c6 build
+```
+
+The first build downloads the toolchain and the managed components (mDNS, libsodium, button, MQTT and the SDK's dependencies). `dependencies.lock` pins their versions.
+
+## Flash and monitor
+
+The board must be attached to the machine first (see below).
+
+```bash
+idf.py -p /dev/ttyACM0 flash monitor
+```
+
+## Attaching the board to WSL
+
+On Windows, install [usbipd-win](https://github.com/dorssel/usbipd-win), then in PowerShell as administrator:
 
 ```powershell
-# As administrator
-usbipd bind -b 2-2 --force
-
-
-usbipd attach --busid 2-2 --wsl --auto-attach
+usbipd list
+usbipd bind --busid <busid>
+usbipd attach --wsl --busid <busid> --auto-attach
 ```
 
-Should appear in WSL as `/dev/ttyASM0`.
+In WSL, the board appears as `/dev/ttyACM0`. To use it without root:
 
 ```bash
 sudo usermod -a -G dialout $USER
-#sudo chown root:dialout /dev/ttyACM0
-sudo chmod 666 /dev/ttyACM0
 ```
+
+Log out and back in after changing groups.
+
+## Layout
+
+- `flake.nix`, `flake.lock`: the toolchain and the HomeKit SDK source.
+- `.envrc`: loads the flake with direnv.
+- `CMakeLists.txt`, `sdkconfig.defaults`, `partitions_hap.csv`: project build settings. The flash is 8 MB, matching the partition table.
+- `main/`: the firmware. `accessory.c` defines the HomeKit accessory, `lock.c` drives the door output, `main.c` starts the task.
+- `main/idf_component.yml`, `dependencies.lock`: managed components and their pinned versions.
+- `AGENTS.md`: build, flash and attach commands and the dependency rule for contributors and agents.
+
+## Pins
+
+| Component | Version |
+| --- | --- |
+| ESP-IDF | 6.0.3 |
+| espressif/button | 4.2.3 |
+| espressif/libsodium | 1.0.22~1 |
+| espressif/mdns | 1.16.0 |
+| espressif/mqtt | 1.2.0 |
+| esp-homekit-sdk | `master` at the commit in `flake.lock` |
+
+## Known gaps
+
+- The GDB builds are not in the dev shell. They fail to link libpython 3.14 in the current packaging, so on-device debugging needs another route for now.
+- The firmware still runs the HomeKit accessory as it was. Ring events are not yet sent to the Home app, and MQTT is declared but not wired in.
+- GPIO assignments are in `main/config.h`: ring input on GPIO 1, lock output on GPIO 10, reset button on GPIO 0. The circuit for these is not built yet.

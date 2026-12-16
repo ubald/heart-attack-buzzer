@@ -1,0 +1,101 @@
+{
+  "nodes": {
+    "esp-homekit-sdk": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795185739,
+        "narHash": "sha256-kbc2qTt6BrJjREoYThIQzVRP/Z7c1j0WvmjaQF91cu0=",
+        "owner": "espressif",
+        "repo": "esp-homekit-sdk",
+        "rev": "3b1229f99476cb720f4117a9fd733bb29b0560ab",
+        "type": "github"
+      },
+      "original": {
+        "owner": "espressif",
+        "repo": "esp-homekit-sdk",
+        "type": "github"
+      }
+    },
+    "flake-utils": {
+      "inputs": {
+        "systems": "systems"
+      },
+      "locked": {
+        "lastModified": 1731533236,
+        "narHash": "sha256-l0KFg5HjrsfsO/JpG+r7fRrqm12kzFHyUHqHCVpMMbI=",
+        "owner": "numtide",
+        "repo": "flake-utils",
+        "rev": "11707dc2f618dd54ca8739b309ec4fc024de578b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "numtide",
+        "repo": "flake-utils",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1788405554,
+        "narHash": "sha256-r2f1oUwixlgq9zOdYLqJLfS/lWBT60/IITjhTKI59JU=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "a5cc6f2c37bf518436dc8d1c288ccd0c43c2f4c4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-26.05",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs-esp-dev": {
+      "inputs": {
+        "flake-utils": "flake-utils",
+        "nixpkgs": "nixpkgs"
+      },
+      "locked": {
+        "lastModified": 1795081452,
+        "narHash": "sha256-LE87pr9vO2nxMtW6gf51dviPXouEgCuvfdBGgsJZk7w=",
+        "owner": "mirrexagon",
+        "repo": "nixpkgs-esp-dev",
+        "rev": "8d6ce838f5b27a53f353b0cd0ec7b142afb5048e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mirrexagon",
+        "repo": "nixpkgs-esp-dev",
+        "rev": "8d6ce838f5b27a53f353b0cd0ec7b142afb5048e",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "esp-homekit-sdk": "esp-homekit-sdk",
+        "nixpkgs": [
+          "nixpkgs-esp-dev",
+          "nixpkgs"
+        ],
+        "nixpkgs-esp-dev": "nixpkgs-esp-dev"
+      }
+    },
+    "systems": {
+      "locked": {
+        "lastModified": 1681028828,
+        "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",
+        "owner": "nix-systems",
+        "repo": "default",
+        "rev": "da67096a3b9bf56a91d16901293e51ba5b49a27e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-systems",
+        "repo": "default",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

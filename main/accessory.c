@@ -13,6 +13,7 @@
 //#include <hap_fw_upgrade.h>
 
 #include <iot_button.h>
+#include <button_gpio.h>
 
 #include <app_wifi.h>
 #include <app_hap_setup_payload.h>
@@ -32,7 +33,7 @@ static const char *TAG = "HAP Buzzer";
  * In a real accessory, something like LED blink should be implemented
  * got visual identification
  */
-static int identify(/*hap_acc_t *ha*/) {
+static int identify(hap_acc_t *ha) {
     ESP_LOGI(TAG, "Accessory identified");
     return HAP_SUCCESS;
 }
@@ -41,7 +42,7 @@ static int identify(/*hap_acc_t *ha*/) {
  * @brief The network reset button callback handler.
  * Useful for testing the Wi-Fi re-configuration feature of WAC2
  */
-static void reset_network_handler(/*void *arg*/) {
+static void reset_network_handler(void *buttonHandle, void *usrData) {
     ESP_LOGI(TAG, "Resetting network");
     hap_reset_network();
 }
@@ -49,7 +50,7 @@ static void reset_network_handler(/*void *arg*/) {
 /**
  * @brief The factory reset button callback handler.
  */
-static void reset_to_factory_handler(/*void *arg*/) {
+static void reset_to_factory_handler(void *buttonHandle, void *usrData) {
     ESP_LOGI(TAG, "Resetting to factory");
     hap_reset_to_factory();
 }
@@ -89,7 +90,7 @@ static int lockWrite(hap_write_data_t write_data[], int count, void *serv_priv, 
     return ret;
 }
 
-static void ringHandler(void *arg) {
+static void ringHandler(void *buttonHandle, void *usrData) {
     hap_acc_t  *acc       = hap_get_first_acc();
     hap_serv_t *serv      = hap_acc_get_serv_by_uuid(acc, HAP_SERV_UUID_DOORBELL);
     hap_char_t *ring_char = hap_serv_get_char_by_uuid(serv, HAP_CHAR_UUID_PROGRAMMABLE_SWITCH_EVENT);
@@ -184,9 +185,15 @@ void accessory_thread_entry(void *arg) {
         hap_acc_add_serv(accessory, service);
 
         // Register the ring button
-        button_handle_t ringHandle = iot_button_create(RING_GPIO, BUTTON_ACTIVE_LOW);
-        iot_button_set_evt_cb(ringHandle, BUTTON_CB_PUSH, ringHandler, service);
-        iot_button_set_serial_cb(ringHandle, 1, 100, ringHandler, service);
+        button_config_t ringConfig = {0};
+        button_gpio_config_t ringGpioConfig = {
+            .gpio_num = RING_GPIO,
+            .active_level = 0,
+        };
+        button_handle_t ringHandle = NULL;
+        ESP_ERROR_CHECK(iot_button_new_gpio_device(&ringConfig, &ringGpioConfig, &ringHandle));
+        ESP_ERROR_CHECK(iot_button_register_cb(ringHandle, BUTTON_PRESS_DOWN, NULL, ringHandler, service));
+        ESP_ERROR_CHECK(iot_button_register_cb(ringHandle, BUTTON_SINGLE_CLICK, NULL, ringHandler, service));
     }
 
     hap_add_accessory(accessory);
@@ -194,9 +201,21 @@ void accessory_thread_entry(void *arg) {
     lockInit();
 
     // Register a common button for reset Wi-Fi network and reset to factory.
-    button_handle_t resetHandle = iot_button_create(RESET_GPIO, BUTTON_ACTIVE_LOW);
-    iot_button_add_on_release_cb(resetHandle, RESET_NETWORK_BUTTON_TIMEOUT, reset_network_handler, NULL);
-    iot_button_add_on_press_cb(resetHandle, RESET_TO_FACTORY_BUTTON_TIMEOUT, reset_to_factory_handler, NULL);
+    button_config_t resetConfig = {0};
+    button_gpio_config_t resetGpioConfig = {
+        .gpio_num = RESET_GPIO,
+        .active_level = 0,
+    };
+    button_handle_t resetHandle = NULL;
+    ESP_ERROR_CHECK(iot_button_new_gpio_device(&resetConfig, &resetGpioConfig, &resetHandle));
+    button_event_args_t resetNetworkArgs = {
+        .long_press = {.press_time = RESET_NETWORK_BUTTON_TIMEOUT * 1000},
+    };
+    ESP_ERROR_CHECK(iot_button_register_cb(resetHandle, BUTTON_LONG_PRESS_UP, &resetNetworkArgs, reset_network_handler, NULL));
+    button_event_args_t resetFactoryArgs = {
+        .long_press = {.press_time = RESET_TO_FACTORY_BUTTON_TIMEOUT * 1000},
+    };
+    ESP_ERROR_CHECK(iot_button_register_cb(resetHandle, BUTTON_LONG_PRESS_START, &resetFactoryArgs, reset_to_factory_handler, NULL));
 
 #ifdef CONFIG_EXAMPLE_USE_HARDCODED_SETUP_CODE
     hap_set_setup_code(CONFIG_EXAMPLE_SETUP_CODE);
