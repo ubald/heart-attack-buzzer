@@ -75,7 +75,7 @@ Each board generates its own HomeKit setup code on first boot and prints it, wit
 
 With a broker, Home Assistant discovers a doorbell event and a Door lock, and shows the board offline through a last-will topic. `homeassistant/android-doorbell.yaml` alerts an Android phone that opens the Door lock in the Home Assistant app.
 
-The seconds a repeat ring is ignored default to 3 and are set by `CONFIG_HAB_RING_COOLDOWN_S` (for example in `sdkconfig.local`, or `idf.py menuconfig` under Heart attack buzzer).
+The seconds a repeat ring is ignored default to 3 and are set by `CONFIG_HAB_RING_COOLDOWN_S` in `sdkconfig.defaults` (3 to 60; run `rm -f sdkconfig` and build after changing it). A new alert also needs 3 s with no press, so 3 is the shortest useful value.
 
 ## Layout
 

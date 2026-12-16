@@ -2,11 +2,12 @@ menu "Heart attack buzzer"
 
     config HAB_RING_COOLDOWN_S
         int "Seconds to ignore repeat rings"
-        range 1 60
+        range 3 60
         default 3
         help
             After a ring, presses within this many seconds of its start send no new alert.
-            Change it with CONFIG_HAB_RING_COOLDOWN_S in sdkconfig.local or idf.py menuconfig.
+            A new alert also needs 3 s with no press, so 3 is the shortest useful value.
+            Set it in sdkconfig.defaults, then run rm -f sdkconfig and build.
 
     config HAB_WIFI_SSID
         string "Built-in Wi-Fi network name"

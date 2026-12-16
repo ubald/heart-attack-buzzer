@@ -26,3 +26,4 @@ CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_ESP_PROTOCOMM_SUPPORT_SECURITY_VERSION_1=y
 # Wi-Fi and broker details are not in the repository: tools/write-local-config.sh writes them
 # into the ignored sdkconfig.local, which CMakeLists.txt layers over these defaults.
+CONFIG_HAB_RING_COOLDOWN_S=3
