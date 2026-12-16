@@ -43,15 +43,53 @@ idf.py -p /dev/ttyACM0 flash monitor
 
 ## Attaching the board to WSL
 
-On Windows, install [usbipd-win](https://github.com/dorssel/usbipd-win), then in PowerShell as administrator:
+On the Windows host, install [usbipd-win](https://github.com/dorssel/usbipd-win):
 
 ```powershell
-usbipd list
-usbipd bind --busid <busid>
-usbipd attach --wsl --busid <busid> --auto-attach
+winget install --exact dorssel.usbipd-win
 ```
 
-In WSL, the board appears as `/dev/ttyACM0`. To use it without root:
+Accept the administrator prompt, then open a new PowerShell window.
+
+On NixOS-WSL, enable USB/IP in the NixOS configuration first. Without it, `usbipd attach` fails with "The 'modprobe' command is unavailable".
+
+```nix
+wsl.usbip.enable = true;
+# Optional: attach the board automatically at boot
+wsl.usbip.autoAttach = [ "<BUSID>" ];
+```
+
+Then, in WSL, apply the configuration and restart WSL from Windows before attaching:
+
+```bash
+sudo nixos-rebuild switch
+```
+
+```powershell
+wsl --shutdown
+```
+
+1. Plug the board into its USB port, not the UART port.
+2. In PowerShell as administrator, run `usbipd list`. Find the USB JTAG/serial debug unit (hardware ID `303a:1001`) and note its BUSID.
+3. In the same administrator window, bind it:
+
+   ```powershell
+   usbipd bind --busid <BUSID>
+   ```
+
+4. In a normal PowerShell window, attach it to WSL and keep this window open:
+
+   ```powershell
+   usbipd attach --wsl --busid <BUSID> --auto-attach
+   ```
+
+5. In WSL, check that the board appears:
+
+   ```bash
+   ls -l /dev/ttyACM0
+   ```
+
+To use the board without root:
 
 ```bash
 sudo usermod -a -G dialout $USER
