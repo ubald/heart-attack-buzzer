@@ -1,5 +1,7 @@
 #pragma once
 
+#include "driver/gpio.h"
+
 #define RESET_GPIO GPIO_NUM_0
 #define RING_GPIO GPIO_NUM_1
 #define LOCK_GPIO GPIO_NUM_10

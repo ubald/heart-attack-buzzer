@@ -1,0 +1,11 @@
+## IDF Component Manager Manifest File
+# Versions are pinned to exact releases; dependencies.lock records the resolved hashes.
+dependencies:
+  espressif/button:
+    version: "4.2.3"
+  espressif/libsodium:
+    version: "1.0.22~1"
+  espressif/mdns:
+    version: "1.16.0"
+  espressif/mqtt:
+    version: "1.2.0"

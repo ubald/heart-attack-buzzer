@@ -1,10 +1,10 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.16)
 
-if(DEFINED ENV{HOMEKIT_PATH})
-  set(HOMEKIT_PATH $ENV{HOMEKIT_PATH})
-else()
-  set(HOMEKIT_PATH ${CMAKE_CURRENT_LIST_DIR}/extlib/esp-homekit-sdk)
-endif(DEFINED ENV{HOMEKIT_PATH})
+# Set by the flake's dev shell (see flake.nix); there is no vendored copy in the repository.
+if(NOT DEFINED ENV{HOMEKIT_PATH})
+  message(FATAL_ERROR "HOMEKIT_PATH is not set. Enter the dev shell with direnv (use flake) or run `nix develop`.")
+endif()
+set(HOMEKIT_PATH $ENV{HOMEKIT_PATH})
 
 set(EXTRA_COMPONENT_DIRS
     ${HOMEKIT_PATH}/components
