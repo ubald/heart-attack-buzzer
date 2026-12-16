@@ -1,26 +1,19 @@
-menu "Example Configuration"
+menu "Heart attack buzzer"
 
-    config EXAMPLE_USE_HARDCODED_SETUP_CODE
-        bool "Use hard-coded setup code"
-        default y
+    config HAB_MQTT_URI
+        string "MQTT broker URI"
+        default ""
         help
-            HomeKit does not recommend having the setup code programmed in the accessory as is.
-            Instead, it expects setup info (salt-verifier pair) generated for the given setup code.
-            Use this option only for testing purposes. For production, the setup info should be
-            used.
+            For example mqtt://homeassistant.local:1883, or mqtts:// for TLS with a broker
+            certificate signed by a public CA. Empty disables the Home Assistant link.
+            Set it with the sdkconfig.local that tools/write-local-config.sh writes, never here.
 
-    config EXAMPLE_SETUP_CODE
-        string "HomeKit Setup Code"
-        default "111-22-333"
-        depends on EXAMPLE_USE_HARDCODED_SETUP_CODE
-        help
-            Setup code to be used for HomeKot pairing, if hard-coded setup code is enabled.
+    config HAB_MQTT_USERNAME
+        string "MQTT username"
+        default ""
 
-    config EXAMPLE_SETUP_ID
-        string "HomeKit Setup Id"
-        default "ES32"
-        depends on EXAMPLE_USE_HARDCODED_SETUP_CODE
-        help
-            Setup id to be used for HomeKot pairing, if hard-coded setup code is enabled.
+    config HAB_MQTT_PASSWORD
+        string "MQTT password"
+        default ""
 
 endmenu

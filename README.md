@@ -59,12 +59,30 @@ sudo usermod -a -G dialout $USER
 
 Log out and back in after changing groups.
 
+## Wi-Fi, broker and pairing
+
+Wi-Fi and broker details are written in at build time from environment variables into the git-ignored `sdkconfig.local`; nothing secret is committed.
+
+```bash
+WIFI_SSID=... WIFI_PASSWORD=... MQTT_URI=mqtt://homeassistant.local:1883 MQTT_USERNAME=... MQTT_PASSWORD=... tools/write-local-config.sh
+rm -f sdkconfig
+idf.py build
+```
+
+Leave `MQTT_URI` out for HomeKit only. An `mqtts://` URI uses TLS with the broker certificate checked against the built-in public CA bundle.
+
+Each board generates its own HomeKit setup code on first boot and prints it, with a QR code, in the serial log. Scan it in the Home app. Long-press BOOT for 3 s to reset Wi-Fi settings, 10 s for a factory reset.
+
+With a broker, Home Assistant discovers a doorbell event and a Door lock, and shows the board offline through a last-will topic. `homeassistant/android-doorbell.yaml` alerts an Android phone with an Unlock button.
+
 ## Layout
 
 - `flake.nix`, `flake.lock`: the toolchain and the HomeKit SDK source.
 - `.envrc`: loads the flake with direnv.
 - `CMakeLists.txt`, `sdkconfig.defaults`, `partitions_hap.csv`: project build settings. The flash is 8 MB, matching the partition table.
-- `main/`: the firmware. `accessory.c` defines the HomeKit accessory, `lock.c` drives the door output, `main.c` starts the task.
+- `main/`: the firmware. `accessory.c` defines the HomeKit accessory, `lock.c` drives the Door output (1.5 s pulse), `mqtt_link.c` is the Home Assistant link, `setup_code.c` makes the per-board setup code, `main.c` starts the task.
+- `tools/write-local-config.sh`: writes `sdkconfig.local`.
+- `homeassistant/`: the Android alert automation.
 - `main/idf_component.yml`, `dependencies.lock`: managed components and their pinned versions.
 - `AGENTS.md`: build, flash and attach commands and the dependency rule for contributors and agents.
 

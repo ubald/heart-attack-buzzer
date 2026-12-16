@@ -1,0 +1,47 @@
+# Home Assistant automations for the Android phone. Add them under automations in
+# configuration.yaml or paste each into the automation editor's YAML mode.
+#
+# The iPhone gets its alert from Apple Home with the HomePod chime, so this only notifies phones
+# that are not in Apple Home. Replace mobile_app_pixel with the notify service of the Android
+# phone (Developer tools > Actions, search "notify.mobile_app").
+#
+# Entity ids come from the board's MQTT discovery for a device named "Apartment buzzer":
+# event.apartment_buzzer_doorbell and lock.apartment_buzzer_door.
+
+- alias: Buzzer rings, alert Android phone
+  id: buzzer_ring_android
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: event.apartment_buzzer_doorbell
+      # The state of an event entity is its timestamp, so any ring changes it.
+  conditions:
+    - condition: template
+      value_template: "{{ trigger.from_state.state not in ['unavailable', 'unknown'] }}"
+  actions:
+    - action: notify.mobile_app_pixel
+      data:
+        title: Someone is at the door
+        message: The apartment intercom is ringing.
+        data:
+          tag: buzzer-ring
+          channel: Doorbell
+          importance: high
+          ttl: 0
+          priority: high
+          actions:
+            - action: BUZZER_UNLOCK
+              title: Unlock
+
+- alias: Buzzer unlock from Android notification
+  id: buzzer_unlock_android
+  mode: single
+  triggers:
+    - trigger: event
+      event_type: mobile_app_notification_action
+      event_data:
+        action: BUZZER_UNLOCK
+  actions:
+    - action: lock.unlock
+      target:
+        entity_id: lock.apartment_buzzer_door

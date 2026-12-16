@@ -24,3 +24,6 @@ CONFIG_BT_NIMBLE_ENABLED=y
 # app_wifi (esp-homekit-sdk master) starts provisioning with NETWORK_PROV_SECURITY_1,
 # which network_provisioning only declares when this protocomm version is enabled.
 CONFIG_ESP_PROTOCOMM_SUPPORT_SECURITY_VERSION_1=y
+# Wi-Fi and broker details are not in the repository: tools/write-local-config.sh writes them
+# into the ignored sdkconfig.local, which CMakeLists.txt layers over these defaults.
+CONFIG_APP_WIFI_USE_HARDCODED=y
