@@ -202,7 +202,8 @@ void accessory_thread_entry(void *arg) {
         .hw_rev = "1.0",
         .pv = "1.1.0",
         .identify_routine = identify,
-        .cid = HAP_CID_VIDEO_DOORBELL,
+        // Not VIDEO_DOORBELL: the Home app then waits for a camera this board does not have.
+        .cid = HAP_CID_LOCK,
     };
 
     // Create accessory object
