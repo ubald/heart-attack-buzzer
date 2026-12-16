@@ -19,10 +19,13 @@
     - trigger: state
       entity_id: event.apartment_buzzer_doorbell
       # An event entity's state is the time of its last event, and 'unknown' before the first
-      # ring, so only a return from 'unavailable' is skipped.
+      # ring. The board going offline or coming back changes it to or from 'unavailable', which
+      # is not a ring.
   conditions:
     - condition: template
-      value_template: "{{ trigger.from_state.state != 'unavailable' }}"
+      value_template: >
+        {{ trigger.from_state.state != 'unavailable'
+           and trigger.to_state.state not in ['unavailable', 'unknown'] }}
   actions:
     - action: notify.mobile_app_pixel
       data:

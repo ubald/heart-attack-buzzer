@@ -10,6 +10,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <esp_log.h>
+#include <esp_mac.h>
 #include <esp_wifi.h>
 #include <nvs.h>
 
@@ -104,12 +105,15 @@ static int lockWrite(hap_write_data_t write_data[], int count, void *serv_priv, 
 
         if (!strcmp(hap_char_get_type_uuid(write->hc), HAP_CHAR_UUID_LOCK_TARGET_STATE)) {
             ESP_LOGI(TAG, "Received Write for Lock Target State %d", write->val.i);
-            if (write->val.i == HAP_CHAR_LOCK_TARGET_STATE_UNSECURED && !requestUnlock()) {
-                // Refused: put the target back so Apple Home does not stay on Unlocking.
-                write->val.i = lockIsPulsing() ? HAP_CHAR_LOCK_TARGET_STATE_UNSECURED
-                                               : HAP_CHAR_LOCK_TARGET_STATE_SECURED;
+            if (write->val.i == HAP_CHAR_LOCK_TARGET_STATE_UNSECURED && !requestUnlock() &&
+                !lockIsPulsing()) {
+                // Refused after the pulse ended: the core sends the writer no event when the
+                // value does not change, so only an error stops the app waiting on Unlocking.
+                *(write->status) = HAP_STATUS_RES_BUSY;
+                ret = HAP_FAIL;
+                continue;
             }
-            // An accepted unlock leaves the target as written; onDoorReleased secures it.
+            // An unlock inside a running pulse is accepted as written; onDoorReleased secures it.
             *(write->status) = HAP_STATUS_SUCCESS;
             hap_char_update_val(write->hc, &(write->val));
         } else {
@@ -281,6 +285,15 @@ void accessory_thread_entry(void *arg) {
     hap_set_setup_code(setupCode);
     hap_set_setup_id(setupId);
     ESP_LOGI(TAG, "HomeKit setup code %s, setup id %s", setupCode, setupId);
+    {
+        // What the ESP BLE Provisioning app asks for after a 3 s BOOT hold (derived the way
+        // app_wifi does), logged now because the board will sit where nobody can read its console.
+        uint8_t mac[6];
+        if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) {
+            ESP_LOGI(TAG, "Phone Wi-Fi setup: device PROV_%02X%02X%02X, proof of possession %02x%02x%02x%02x",
+                     mac[3], mac[4], mac[5], mac[2], mac[3], mac[4], mac[5]);
+        }
+    }
     app_hap_setup_payload(setupCode, setupId, false, cfg.cid);
 
 #ifdef CONFIG_HAP_MFI_ENABLE
