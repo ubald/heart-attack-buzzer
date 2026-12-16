@@ -20,7 +20,7 @@
 #define UNLOCK_REFUSE_MS 5000
 
 // A ring starts after this long low and ends after RING_END_MS high. One event goes out per
-// ring, and none within RING_COOLDOWN_MS of the previous ring's start (set in menuconfig).
+// ring, and none within RING_COOLDOWN_MS of the previous ring's start (CONFIG_HAB_RING_COOLDOWN_S in sdkconfig.defaults).
 #define RING_START_MS 50
 #define RING_END_MS 3000
 #define RING_COOLDOWN_MS (CONFIG_HAB_RING_COOLDOWN_S * 1000)
