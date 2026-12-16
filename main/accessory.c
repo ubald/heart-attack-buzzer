@@ -2,15 +2,21 @@
 
 #include "config.h"
 #include "lock.h"
+#include "mqtt_link.h"
+#include "ring.h"
+#include "setup_code.h"
 
-//#include <stdio.h>
 #include <string.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <esp_log.h>
+#include <esp_mac.h>
+#include <esp_wifi.h>
+#include <nvs.h>
 
 #include <hap.h>
 #include <hap_apple_servs.h>
 #include <hap_apple_chars.h>
-//#include <hap_fw_upgrade.h>
 
 #include <iot_button.h>
 #include <button_gpio.h>
@@ -18,7 +24,8 @@
 #include <app_wifi.h>
 #include <app_hap_setup_payload.h>
 
-#define HAP_SERV_UUID_DOORBELL "00000121-0000-1000-8000-0026BB765291"
+// Apple-defined services use the short form; the full 128-bit form would read as a custom service.
+#define HAP_SERV_UUID_DOORBELL "121"
 #define HAP_CHAR_LOCK_CURRENT_STATE_UNSECURED 0
 #define HAP_CHAR_LOCK_CURRENT_STATE_SECURED 1
 #define HAP_CHAR_LOCK_CURRENT_STATE_JAMMED 2
@@ -55,68 +62,134 @@ static void reset_to_factory_handler(void *buttonHandle, void *usrData) {
     hap_reset_to_factory();
 }
 
-/**
- * Callback for handling writes on the Light Bulb Service
- */
-static int lockWrite(hap_write_data_t write_data[], int count, void *serv_priv, void *write_priv) {
-    int              i;
-    int              ret = HAP_SUCCESS;
-    hap_write_data_t *write;
+static hap_char_t *lockCurrent;
+static hap_char_t *lockTarget;
 
-    for (i = 0; i < count; i++) {
-        write = &write_data[i];
+static void setLockState(int current, int target)
+{
+    hap_val_t v = {.i = current};
+    hap_char_update_val(lockCurrent, &v);
+    v.i = target;
+    hap_char_update_val(lockTarget, &v);
+}
 
-        // Setting a default error value
-        *(write->status) = HAP_STATUS_VAL_INVALID;
+static void onDoorReleased(void)
+{
+    setLockState(HAP_CHAR_LOCK_CURRENT_STATE_SECURED, HAP_CHAR_LOCK_TARGET_STATE_SECURED);
+    mqttLinkPublishLock(false);
+}
+
+/** Starts one Door pulse and reports it as unlocked until the pulse ends. Safe from any task. */
+static bool requestUnlock(void)
+{
+    if (!lockPulse()) {
+        return false;
+    }
+    setLockState(HAP_CHAR_LOCK_CURRENT_STATE_UNSECURED, HAP_CHAR_LOCK_TARGET_STATE_UNSECURED);
+    mqttLinkPublishLock(true);
+    return true;
+}
+
+static void requestUnlockFromMqtt(void)
+{
+    requestUnlock();
+}
+
+/** Handles writes on the Lock Mechanism service. */
+static int lockWrite(hap_write_data_t write_data[], int count, void *serv_priv, void *write_priv)
+{
+    int ret = HAP_SUCCESS;
+
+    for (int i = 0; i < count; i++) {
+        hap_write_data_t *write = &write_data[i];
 
         if (!strcmp(hap_char_get_type_uuid(write->hc), HAP_CHAR_UUID_LOCK_TARGET_STATE)) {
             ESP_LOGI(TAG, "Received Write for Lock Target State %d", write->val.i);
-            int state = lockSetState(write->val.i == HAP_CHAR_LOCK_TARGET_STATE_UNSECURED);
-            write->val.i = state == 1 ? HAP_CHAR_LOCK_TARGET_STATE_SECURED: HAP_CHAR_LOCK_TARGET_STATE_UNSECURED;
-            ESP_LOGI(TAG, "Confirming Lock Target State %d", write->val.i);
+            if (write->val.i == HAP_CHAR_LOCK_TARGET_STATE_UNSECURED && !requestUnlock() &&
+                !lockIsPulsing()) {
+                // Refused after the pulse ended: the core sends the writer no event when the
+                // value does not change, so only an error stops the app waiting on Unlocking.
+                *(write->status) = HAP_STATUS_RES_BUSY;
+                ret = HAP_FAIL;
+                continue;
+            }
+            // An unlock inside a running pulse is accepted as written; onDoorReleased secures it.
             *(write->status) = HAP_STATUS_SUCCESS;
-        } else {
-            *(write->status) = HAP_STATUS_RES_ABSENT;
-        }
-
-        // If the characteristic write was successful, update it in hap core
-        if (*(write->status) == HAP_STATUS_SUCCESS) {
             hap_char_update_val(write->hc, &(write->val));
         } else {
-            // Else, set the return value appropriately to report error
+            *(write->status) = HAP_STATUS_RES_ABSENT;
             ret = HAP_FAIL;
         }
     }
     return ret;
 }
 
-static void ringHandler(void *buttonHandle, void *usrData) {
+static void ringHandler(void)
+{
     hap_acc_t  *acc       = hap_get_first_acc();
     hap_serv_t *serv      = hap_acc_get_serv_by_uuid(acc, HAP_SERV_UUID_DOORBELL);
     hap_char_t *ring_char = hap_serv_get_char_by_uuid(serv, HAP_CHAR_UUID_PROGRAMMABLE_SWITCH_EVENT);
-    //hap_char_t *ring_char = hap_serv_get_char_by_uuid(serv, HAP_CHAR_UUID_CONTACT_SENSOR_STATE);
-    //hap_char_t *ring_char = hap_serv_get_char_by_uuid(serv, HAP_CHAR_UUID_ACTIVE);
-    //hap_char_t *ring_char = hap_serv_get_char_by_uuid(serv, HAP_CHAR_UUID_STATUS_ACTIVE);
     ESP_LOGI(TAG, "Ding dong!");
-    //hap_val_t appliance_value = {
-    //    //.b = true,
-    //    .i = HAP_CHAR_LOCK_TARGET_STATE_UNSECURED,
-    //};
-    ////appliance_value.b = gpio_get_level(RING_GPIO);
-    //int       ret             = hap_char_update_val(ring_char, &appliance_value);
-    //if (ret != HAP_SUCCESS) {
-    //    ESP_LOGE(TAG, "Failed to set value");
-    //}
+    hap_val_t single_press = {.u = 0} /* HomeKit: single press */;
+    if (hap_char_update_val(ring_char, &single_press) != HAP_SUCCESS) {
+        ESP_LOGE(TAG, "Failed to send ring event");
+    }
+    mqttLinkPublishRing();
+}
+
+static void hapEvent(hap_event_t event, void *data)
+{
+    if (event == HAP_EVENT_CTRL_PAIRED) {
+        ESP_LOGI(TAG, "Paired with a controller");
+    } else if (event == HAP_EVENT_CTRL_UNPAIRED) {
+        ESP_LOGI(TAG, "Controller removed");
+    }
 }
 
 /**
- * The main thread for handling the Light Bulb Accessory
+ * Gives the board the Wi-Fi it was built with, once. After that the stored network wins, so a
+ * 3 s BOOT hold (which erases it) falls through to phone provisioning instead of rejoining the
+ * built-in one. The factory reset also erases the flag, which brings the built-in network back.
+ */
+static void seedWifi(void)
+{
+    if (CONFIG_HAB_WIFI_SSID[0] == '\0') {
+        return;
+    }
+    nvs_handle_t h;
+    uint8_t seeded = 0;
+    if (nvs_open("hab", NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    nvs_get_u8(h, "wifi_seeded", &seeded);
+    if (!seeded) {
+        wifi_config_t wc = {0};
+        strlcpy((char *) wc.sta.ssid, CONFIG_HAB_WIFI_SSID, sizeof(wc.sta.ssid));
+        strlcpy((char *) wc.sta.password, CONFIG_HAB_WIFI_PASSWORD, sizeof(wc.sta.password));
+        wc.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+        wc.sta.pmf_cfg.capable = true;
+        if (esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK && esp_wifi_set_config(WIFI_IF_STA, &wc) == ESP_OK) {
+            nvs_set_u8(h, "wifi_seeded", 1);
+            nvs_commit(h);
+            ESP_LOGI(TAG, "Stored the built-in Wi-Fi network");
+        }
+    }
+    nvs_close(h);
+}
+
+/**
+ * The main thread for the doorbell and lock accessory
  */
 void accessory_thread_entry(void *arg) {
     ESP_LOGI(TAG, "Booting buzzer");
 
     // Initialize the HAP core
     hap_init(HAP_TRANSPORT_WIFI);
+    hap_register_event_handler(hapEvent);
+
+    char setupCode[11];
+    char setupId[5];
+    setupCodeLoad(setupCode, sizeof(setupCode), setupId, sizeof(setupId));
 
     // Initialize the mandatory parameters for the accessory which will be
     // added as the mandatory services internally.
@@ -124,12 +197,13 @@ void accessory_thread_entry(void *arg) {
         .name = "Kondo Buzzer",
         .manufacturer = "Ubald",
         .model = "Deluxe",
-        .serial_num = "1234567890",
+        .serial_num = "HAB-0001",
         .fw_rev = "0.9.0",
         .hw_rev = "1.0",
         .pv = "1.1.0",
         .identify_routine = identify,
-        .cid = HAP_CID_VIDEO_DOORBELL,
+        // Not VIDEO_DOORBELL: the Home app then waits for a camera this board does not have.
+        .cid = HAP_CID_LOCK,
     };
 
     // Create accessory object
@@ -182,23 +256,15 @@ void accessory_thread_entry(void *arg) {
         }
 
         hap_serv_set_write_cb(service, lockWrite);
+        lockCurrent = hap_serv_get_char_by_uuid(service, HAP_CHAR_UUID_LOCK_CURRENT_STATE);
+        lockTarget = hap_serv_get_char_by_uuid(service, HAP_CHAR_UUID_LOCK_TARGET_STATE);
         hap_acc_add_serv(accessory, service);
-
-        // Register the ring button
-        button_config_t ringConfig = {0};
-        button_gpio_config_t ringGpioConfig = {
-            .gpio_num = RING_GPIO,
-            .active_level = 0,
-        };
-        button_handle_t ringHandle = NULL;
-        ESP_ERROR_CHECK(iot_button_new_gpio_device(&ringConfig, &ringGpioConfig, &ringHandle));
-        ESP_ERROR_CHECK(iot_button_register_cb(ringHandle, BUTTON_PRESS_DOWN, NULL, ringHandler, service));
-        ESP_ERROR_CHECK(iot_button_register_cb(ringHandle, BUTTON_SINGLE_CLICK, NULL, ringHandler, service));
     }
 
     hap_add_accessory(accessory);
 
-    lockInit();
+    lockInit(onDoorReleased);
+    ringStart(ringHandler);
 
     // Register a common button for reset Wi-Fi network and reset to factory.
     button_config_t resetConfig = {0};
@@ -217,23 +283,33 @@ void accessory_thread_entry(void *arg) {
     };
     ESP_ERROR_CHECK(iot_button_register_cb(resetHandle, BUTTON_LONG_PRESS_START, &resetFactoryArgs, reset_to_factory_handler, NULL));
 
-#ifdef CONFIG_EXAMPLE_USE_HARDCODED_SETUP_CODE
-    hap_set_setup_code(CONFIG_EXAMPLE_SETUP_CODE);
-    hap_set_setup_id(CONFIG_EXAMPLE_SETUP_ID);
-#ifdef CONFIG_APP_WIFI_USE_WAC_PROVISIONING
-    app_hap_setup_payload(CONFIG_EXAMPLE_SETUP_CODE, CONFIG_EXAMPLE_SETUP_ID, true, cfg.cid);
-#else
-    app_hap_setup_payload(CONFIG_EXAMPLE_SETUP_CODE, CONFIG_EXAMPLE_SETUP_ID, false, cfg.cid);
-#endif
-#endif
+    hap_set_setup_code(setupCode);
+    hap_set_setup_id(setupId);
+    ESP_LOGI(TAG, "HomeKit setup code %s, setup id %s", setupCode, setupId);
+    {
+        // What the ESP BLE Provisioning app asks for after a 3 s BOOT hold (derived the way
+        // app_wifi does), logged now because the board will sit where nobody can read its console.
+        uint8_t mac[6];
+        if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) {
+            ESP_LOGI(TAG, "Phone Wi-Fi setup: device PROV_%02X%02X%02X, proof of possession %02x%02x%02x%02x",
+                     mac[3], mac[4], mac[5], mac[2], mac[3], mac[4], mac[5]);
+        }
+    }
+    app_hap_setup_payload(setupCode, setupId, false, cfg.cid);
 
+#ifdef CONFIG_HAP_MFI_ENABLE
     hap_enable_mfi_auth(HAP_MFI_AUTH_HW);
+#endif
     app_wifi_init();
+    seedWifi();
     hap_start();
     app_wifi_start(portMAX_DELAY);
+    ESP_LOGI(TAG, "Wi-Fi up, %s", hap_get_paired_controller_count() ? "paired" : "waiting unpaired");
+    mqttLinkStart(requestUnlockFromMqtt);
     vTaskDelete(NULL);
+    return;
 
-    accessory_error:
+accessory_error:
     hap_acc_delete(accessory);
     vTaskDelete(NULL);
 }

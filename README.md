@@ -2,7 +2,7 @@
 
 An ESP32-C6 bridge for an apartment intercom. It watches the building's call signal and presents the call as a HomeKit doorbell alert, with a lock that can release the door.
 
-The firmware is ESP-IDF 6.0.3 with the Espressif HomeKit SDK. The bridge is being ported to the current toolchain. The circuit that connects it to the intercom is not built yet.
+The firmware is ESP-IDF 6.0.3 with the Espressif HomeKit SDK. The firmware builds, with a HomeKit doorbell and lock plus a Home Assistant link over MQTT. The circuit that connects it to the intercom is not built yet.
 
 ## Requirements
 
@@ -97,12 +97,32 @@ sudo usermod -a -G dialout $USER
 
 Log out and back in after changing groups.
 
+## Wi-Fi, broker and pairing
+
+Wi-Fi and broker details are written in at build time from environment variables into the git-ignored `sdkconfig.local`; nothing secret is committed.
+
+```bash
+WIFI_SSID=... WIFI_PASSWORD=... MQTT_URI=mqtt://homeassistant.local:1883 MQTT_USERNAME=... MQTT_PASSWORD=... tools/write-local-config.sh
+rm -f sdkconfig
+idf.py build
+```
+
+The board joins that Wi-Fi network on first boot. Leave `MQTT_URI` out for HomeKit only. An `mqtts://` URI uses TLS with the broker certificate checked against the built-in public CA bundle.
+
+Each board generates its own HomeKit setup code on first boot and prints it, with a QR code, in the serial log. Scan it in the Home app. The code is kept in a partition the factory reset leaves alone, so the QR does not change. The log also prints the PROV_ device name and proof of possession for phone Wi-Fi setup; note them at pairing. Hold BOOT for 3 s to forget the Wi-Fi network; the board then waits for the ESP BLE Provisioning phone app, which asks for those two. The built-in Wi-Fi network is stored once, on first boot; broker settings apply on every flash. After reflashing with a new Wi-Fi network, hold BOOT for 10 s (factory reset) to load it; a 3 s hold hands Wi-Fi to the phone app instead. Hold it for 10 s for a factory reset, which clears pairings and brings the built-in network back.
+
+With a broker, Home Assistant discovers a doorbell event and a Door lock, and shows the board offline through a last-will topic. `homeassistant/android-doorbell.yaml` alerts an Android phone that opens the Door lock in the Home Assistant app.
+
+The seconds a repeat ring is ignored default to 3 and are set by `CONFIG_HAB_RING_COOLDOWN_S` in `sdkconfig.defaults` (3 to 60; run `rm -f sdkconfig` and build after changing it). A new alert also needs 3 s with no press, so 3 is the shortest useful value.
+
 ## Layout
 
 - `flake.nix`, `flake.lock`: the toolchain and the HomeKit SDK source.
 - `.envrc`: loads the flake with direnv.
 - `CMakeLists.txt`, `sdkconfig.defaults`, `partitions_hap.csv`: project build settings. The flash is 8 MB, matching the partition table.
-- `main/`: the firmware. `accessory.c` defines the HomeKit accessory, `lock.c` drives the door output, `main.c` starts the task.
+- `main/`: the firmware. `accessory.c` defines the HomeKit accessory, `lock.c` drives the Door output (1.5 s pulse), `mqtt_link.c` is the Home Assistant link, `setup_code.c` makes the per-board setup code, `main.c` starts the task.
+- `tools/write-local-config.sh`: writes `sdkconfig.local`.
+- `homeassistant/`: the Android alert automation.
 - `main/idf_component.yml`, `dependencies.lock`: managed components and their pinned versions.
 - `AGENTS.md`: build, flash and attach commands and the dependency rule for contributors and agents.
 

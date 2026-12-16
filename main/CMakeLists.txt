@@ -3,6 +3,9 @@ idf_component_register(
     ./main.c
     ./accessory.c
     ./lock.c
+    ./mqtt_link.c
+    ./ring.c
+    ./setup_code.c
     INCLUDE_DIRS
     .
 )

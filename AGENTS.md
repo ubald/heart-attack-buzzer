@@ -48,5 +48,6 @@ ls -l /dev/ttyACM0
 ## Configuration
 
 - `sdkconfig.defaults` is the source of truth for configuration. Do not commit `sdkconfig`; it is generated and ignored.
+- Wi-Fi and broker secrets live only in `sdkconfig.local` (ignored, mode 600), written by `tools/write-local-config.sh` from `WIFI_SSID`, `WIFI_PASSWORD`, `MQTT_URI`, `MQTT_USERNAME` and `MQTT_PASSWORD` in the environment. `CMakeLists.txt` layers it over the defaults. After changing it, run `rm -f sdkconfig` before building, or the old values stay. Never print or commit its contents. Only the Wi-Fi network is stored once, on first boot: after a reflash with a new network, a 10 s BOOT factory reset loads it, while a 3 s hold hands Wi-Fi to the phone app. Broker values apply on every flash. Without it the board has no built-in Wi-Fi and waits for phone provisioning.
 - The flash size is 8 MB and must match `partitions_hap.csv`. Both OTA slots are 2000K and the partition table ends near 4.1 MB.
 

@@ -6,6 +6,12 @@ if(NOT DEFINED ENV{HOMEKIT_PATH})
 endif()
 set(HOMEKIT_PATH $ENV{HOMEKIT_PATH})
 
+# sdkconfig.local holds the Wi-Fi and broker secrets; it is ignored by git and optional.
+set(SDKCONFIG_DEFAULTS "sdkconfig.defaults")
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.local")
+  list(APPEND SDKCONFIG_DEFAULTS "sdkconfig.local")
+endif()
+
 set(EXTRA_COMPONENT_DIRS
     ${HOMEKIT_PATH}/components
     ${HOMEKIT_PATH}/components/homekit

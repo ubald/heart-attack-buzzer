@@ -1,26 +1,38 @@
-menu "Example Configuration"
+menu "Heart attack buzzer"
 
-    config EXAMPLE_USE_HARDCODED_SETUP_CODE
-        bool "Use hard-coded setup code"
-        default y
+    config HAB_RING_COOLDOWN_S
+        int "Seconds to ignore repeat rings"
+        range 3 60
+        default 3
         help
-            HomeKit does not recommend having the setup code programmed in the accessory as is.
-            Instead, it expects setup info (salt-verifier pair) generated for the given setup code.
-            Use this option only for testing purposes. For production, the setup info should be
-            used.
+            After a ring, presses within this many seconds of its start send no new alert.
+            A new alert also needs 3 s with no press, so 3 is the shortest useful value.
+            Set it in sdkconfig.defaults, then run rm -f sdkconfig and build.
 
-    config EXAMPLE_SETUP_CODE
-        string "HomeKit Setup Code"
-        default "111-22-333"
-        depends on EXAMPLE_USE_HARDCODED_SETUP_CODE
+    config HAB_WIFI_SSID
+        string "Built-in Wi-Fi network name"
+        default ""
         help
-            Setup code to be used for HomeKot pairing, if hard-coded setup code is enabled.
+            Stored once on first boot. Empty means the board waits for phone provisioning.
 
-    config EXAMPLE_SETUP_ID
-        string "HomeKit Setup Id"
-        default "ES32"
-        depends on EXAMPLE_USE_HARDCODED_SETUP_CODE
+    config HAB_WIFI_PASSWORD
+        string "Built-in Wi-Fi password"
+        default ""
+
+    config HAB_MQTT_URI
+        string "MQTT broker URI"
+        default ""
         help
-            Setup id to be used for HomeKot pairing, if hard-coded setup code is enabled.
+            For example mqtt://homeassistant.local:1883, or mqtts:// for TLS with a broker
+            certificate signed by a public CA. Empty disables the Home Assistant link.
+            Set it with the sdkconfig.local that tools/write-local-config.sh writes, never here.
+
+    config HAB_MQTT_USERNAME
+        string "MQTT username"
+        default ""
+
+    config HAB_MQTT_PASSWORD
+        string "MQTT password"
+        default ""
 
 endmenu
