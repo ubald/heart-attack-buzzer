@@ -12,8 +12,8 @@ out="$(dirname "$0")/../sdkconfig.local"
 umask 077
 esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 {
-  echo "CONFIG_APP_WIFI_SSID=\"$(esc "$WIFI_SSID")\""
-  echo "CONFIG_APP_WIFI_PASSWORD=\"$(esc "$WIFI_PASSWORD")\""
+  echo "CONFIG_HAB_WIFI_SSID=\"$(esc "$WIFI_SSID")\""
+  echo "CONFIG_HAB_WIFI_PASSWORD=\"$(esc "$WIFI_PASSWORD")\""
   echo "CONFIG_HAB_MQTT_URI=\"$(esc "${MQTT_URI:-}")\""
   echo "CONFIG_HAB_MQTT_USERNAME=\"$(esc "${MQTT_USERNAME:-}")\""
   echo "CONFIG_HAB_MQTT_PASSWORD=\"$(esc "${MQTT_PASSWORD:-}")\""

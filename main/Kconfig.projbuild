@@ -1,5 +1,15 @@
 menu "Heart attack buzzer"
 
+    config HAB_WIFI_SSID
+        string "Built-in Wi-Fi network name"
+        default ""
+        help
+            Stored once on first boot. Empty means the board waits for phone provisioning.
+
+    config HAB_WIFI_PASSWORD
+        string "Built-in Wi-Fi password"
+        default ""
+
     config HAB_MQTT_URI
         string "MQTT broker URI"
         default ""

@@ -16,5 +16,11 @@
 
 // How long Door is held pressed per unlock.
 #define DOOR_PULSE_MS 1500
-// A call tone can chatter; a ring within this window of the previous one is the same call.
-#define RING_COOLDOWN_MS 5000
+// A second unlock request within this window of the previous pulse's start is refused.
+#define UNLOCK_REFUSE_MS 5000
+
+// A ring starts after this long low and ends after RING_END_MS high. One event goes out per
+// ring, and none within RING_COOLDOWN_MS of the previous ring's start.
+#define RING_START_MS 50
+#define RING_END_MS 3000
+#define RING_COOLDOWN_MS 10000

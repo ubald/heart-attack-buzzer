@@ -9,6 +9,9 @@
 
 static const char *TAG = "SetupCode";
 static const char *NS = "hab";
+// The factory reset erases the runtime nvs partition but leaves this one, so the code printed
+// on the pairing QR survives it. hap_init has already initialised the partition.
+static const char *PART = "factory_nvs";
 
 // HomeKit rejects these codes as too easy to guess.
 static const char *const BANNED[] = {
@@ -46,15 +49,8 @@ void setupCodeLoad(char *code, size_t codeLen, char *id, size_t idLen)
     char storedCode[11] = {0};
     char storedId[5] = {0};
 
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        err = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(err);
-
     nvs_handle_t h;
-    ESP_ERROR_CHECK(nvs_open(NS, NVS_READWRITE, &h));
+    ESP_ERROR_CHECK(nvs_open_from_partition(PART, NS, NVS_READWRITE, &h));
     size_t codeSize = sizeof(storedCode);
     size_t idSize = sizeof(storedId);
     if (nvs_get_str(h, "code", storedCode, &codeSize) != ESP_OK ||

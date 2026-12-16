@@ -70,6 +70,11 @@ static void onEvent(void *arg, esp_event_base_t base, int32_t id, void *data)
         connected = false;
         break;
     case MQTT_EVENT_DATA:
+        // A retained UNLOCK would reopen the door on every reconnect; only live commands count.
+        if (ev->retain) {
+            ESP_LOGW(TAG, "Ignoring retained message");
+            break;
+        }
         if (ev->topic_len == (int) strlen(topicLockSet) &&
             !strncmp(ev->topic, topicLockSet, ev->topic_len) &&
             ev->data_len == 6 && !strncmp(ev->data, "UNLOCK", 6)) {
@@ -117,9 +122,18 @@ void mqttLinkStart(mqtt_unlock_cb_t onUnlock)
         cfg.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
     }
 
+    // A bad broker setting must not take HomeKit down with it, so failures here only log.
     client = esp_mqtt_client_init(&cfg);
-    ESP_ERROR_CHECK(esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, onEvent, NULL));
-    ESP_ERROR_CHECK(esp_mqtt_client_start(client));
+    if (!client) {
+        ESP_LOGE(TAG, "Cannot use broker URI, Home Assistant link disabled");
+        return;
+    }
+    if (esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, onEvent, NULL) != ESP_OK ||
+        esp_mqtt_client_start(client) != ESP_OK) {
+        ESP_LOGE(TAG, "Cannot start the MQTT client, Home Assistant link disabled");
+        esp_mqtt_client_destroy(client);
+        client = NULL;
+    }
 }
 
 void mqttLinkPublishRing(void)

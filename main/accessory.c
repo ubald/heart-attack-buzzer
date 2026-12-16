@@ -3,12 +3,15 @@
 #include "config.h"
 #include "lock.h"
 #include "mqtt_link.h"
+#include "ring.h"
 #include "setup_code.h"
 
 #include <string.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <esp_log.h>
+#include <esp_wifi.h>
+#include <nvs.h>
 
 #include <hap.h>
 #include <hap_apple_servs.h>
@@ -76,12 +79,19 @@ static void onDoorReleased(void)
 }
 
 /** Starts one Door pulse and reports it as unlocked until the pulse ends. Safe from any task. */
-static void requestUnlock(void)
+static bool requestUnlock(void)
 {
-    if (lockPulse()) {
-        setLockState(HAP_CHAR_LOCK_CURRENT_STATE_UNSECURED, HAP_CHAR_LOCK_TARGET_STATE_UNSECURED);
-        mqttLinkPublishLock(true);
+    if (!lockPulse()) {
+        return false;
     }
+    setLockState(HAP_CHAR_LOCK_CURRENT_STATE_UNSECURED, HAP_CHAR_LOCK_TARGET_STATE_UNSECURED);
+    mqttLinkPublishLock(true);
+    return true;
+}
+
+static void requestUnlockFromMqtt(void)
+{
+    requestUnlock();
 }
 
 /** Handles writes on the Lock Mechanism service. */
@@ -94,10 +104,12 @@ static int lockWrite(hap_write_data_t write_data[], int count, void *serv_priv, 
 
         if (!strcmp(hap_char_get_type_uuid(write->hc), HAP_CHAR_UUID_LOCK_TARGET_STATE)) {
             ESP_LOGI(TAG, "Received Write for Lock Target State %d", write->val.i);
-            if (write->val.i == HAP_CHAR_LOCK_TARGET_STATE_UNSECURED) {
-                requestUnlock();
+            if (write->val.i == HAP_CHAR_LOCK_TARGET_STATE_UNSECURED && !requestUnlock()) {
+                // Refused: put the target back so Apple Home does not stay on Unlocking.
+                write->val.i = lockIsPulsing() ? HAP_CHAR_LOCK_TARGET_STATE_UNSECURED
+                                               : HAP_CHAR_LOCK_TARGET_STATE_SECURED;
             }
-            // Target is left as written; onDoorReleased moves it back to secured.
+            // An accepted unlock leaves the target as written; onDoorReleased secures it.
             *(write->status) = HAP_STATUS_SUCCESS;
             hap_char_update_val(write->hc, &(write->val));
         } else {
@@ -108,17 +120,8 @@ static int lockWrite(hap_write_data_t write_data[], int count, void *serv_priv, 
     return ret;
 }
 
-static void ringHandler(void *buttonHandle, void *usrData)
+static void ringHandler(void)
 {
-    static TickType_t lastRing;
-    static bool haveRing;
-    TickType_t now = xTaskGetTickCount();
-    if (haveRing && (now - lastRing) < pdMS_TO_TICKS(RING_COOLDOWN_MS)) {
-        return;
-    }
-    haveRing = true;
-    lastRing = now;
-
     hap_acc_t  *acc       = hap_get_first_acc();
     hap_serv_t *serv      = hap_acc_get_serv_by_uuid(acc, HAP_SERV_UUID_DOORBELL);
     hap_char_t *ring_char = hap_serv_get_char_by_uuid(serv, HAP_CHAR_UUID_PROGRAMMABLE_SWITCH_EVENT);
@@ -140,19 +143,49 @@ static void hapEvent(hap_event_t event, void *data)
 }
 
 /**
+ * Gives the board the Wi-Fi it was built with, once. After that the stored network wins, so a
+ * 3 s BOOT hold (which erases it) falls through to phone provisioning instead of rejoining the
+ * built-in one. The factory reset also erases the flag, which brings the built-in network back.
+ */
+static void seedWifi(void)
+{
+    if (CONFIG_HAB_WIFI_SSID[0] == '\0') {
+        return;
+    }
+    nvs_handle_t h;
+    uint8_t seeded = 0;
+    if (nvs_open("hab", NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    nvs_get_u8(h, "wifi_seeded", &seeded);
+    if (!seeded) {
+        wifi_config_t wc = {0};
+        strlcpy((char *) wc.sta.ssid, CONFIG_HAB_WIFI_SSID, sizeof(wc.sta.ssid));
+        strlcpy((char *) wc.sta.password, CONFIG_HAB_WIFI_PASSWORD, sizeof(wc.sta.password));
+        wc.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+        wc.sta.pmf_cfg.capable = true;
+        if (esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK && esp_wifi_set_config(WIFI_IF_STA, &wc) == ESP_OK) {
+            nvs_set_u8(h, "wifi_seeded", 1);
+            nvs_commit(h);
+            ESP_LOGI(TAG, "Stored the built-in Wi-Fi network");
+        }
+    }
+    nvs_close(h);
+}
+
+/**
  * The main thread for the doorbell and lock accessory
  */
 void accessory_thread_entry(void *arg) {
     ESP_LOGI(TAG, "Booting buzzer");
 
-    // Loaded first: it also initialises NVS, which the HAP core and Wi-Fi expect.
-    char setupCode[11];
-    char setupId[5];
-    setupCodeLoad(setupCode, sizeof(setupCode), setupId, sizeof(setupId));
-
     // Initialize the HAP core
     hap_init(HAP_TRANSPORT_WIFI);
     hap_register_event_handler(hapEvent);
+
+    char setupCode[11];
+    char setupId[5];
+    setupCodeLoad(setupCode, sizeof(setupCode), setupId, sizeof(setupId));
 
     // Initialize the mandatory parameters for the accessory which will be
     // added as the mandatory services internally.
@@ -221,22 +254,12 @@ void accessory_thread_entry(void *arg) {
         lockCurrent = hap_serv_get_char_by_uuid(service, HAP_CHAR_UUID_LOCK_CURRENT_STATE);
         lockTarget = hap_serv_get_char_by_uuid(service, HAP_CHAR_UUID_LOCK_TARGET_STATE);
         hap_acc_add_serv(accessory, service);
-
-        // Register the ring button
-        button_config_t ringConfig = {0};
-        button_gpio_config_t ringGpioConfig = {
-            .gpio_num = RING_GPIO,
-            .active_level = 0,
-        };
-        button_handle_t ringHandle = NULL;
-        ESP_ERROR_CHECK(iot_button_new_gpio_device(&ringConfig, &ringGpioConfig, &ringHandle));
-        // PRESS_DOWN alone: SINGLE_CLICK fires on the same edge and rang twice.
-        ESP_ERROR_CHECK(iot_button_register_cb(ringHandle, BUTTON_PRESS_DOWN, NULL, ringHandler, NULL));
     }
 
     hap_add_accessory(accessory);
 
     lockInit(onDoorReleased);
+    ringStart(ringHandler);
 
     // Register a common button for reset Wi-Fi network and reset to factory.
     button_config_t resetConfig = {0};
@@ -264,10 +287,11 @@ void accessory_thread_entry(void *arg) {
     hap_enable_mfi_auth(HAP_MFI_AUTH_HW);
 #endif
     app_wifi_init();
+    seedWifi();
     hap_start();
     app_wifi_start(portMAX_DELAY);
     ESP_LOGI(TAG, "Wi-Fi up, %s", hap_get_paired_controller_count() ? "paired" : "waiting unpaired");
-    mqttLinkStart(requestUnlock);
+    mqttLinkStart(requestUnlockFromMqtt);
     vTaskDelete(NULL);
     return;
 

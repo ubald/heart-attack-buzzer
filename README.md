@@ -2,7 +2,7 @@
 
 An ESP32-C6 bridge for an apartment intercom. It watches the building's call signal and presents the call as a HomeKit doorbell alert, with a lock that can release the door.
 
-The firmware is ESP-IDF 6.0.3 with the Espressif HomeKit SDK. The bridge is being ported to the current toolchain. The circuit that connects it to the intercom is not built yet.
+The firmware is ESP-IDF 6.0.3 with the Espressif HomeKit SDK. The firmware builds, with a HomeKit doorbell and lock plus a Home Assistant link over MQTT. The circuit that connects it to the intercom is not built yet.
 
 ## Requirements
 
@@ -69,11 +69,11 @@ rm -f sdkconfig
 idf.py build
 ```
 
-Leave `MQTT_URI` out for HomeKit only. An `mqtts://` URI uses TLS with the broker certificate checked against the built-in public CA bundle.
+The board joins that Wi-Fi network on first boot. Leave `MQTT_URI` out for HomeKit only. An `mqtts://` URI uses TLS with the broker certificate checked against the built-in public CA bundle.
 
-Each board generates its own HomeKit setup code on first boot and prints it, with a QR code, in the serial log. Scan it in the Home app. Long-press BOOT for 3 s to reset Wi-Fi settings, 10 s for a factory reset.
+Each board generates its own HomeKit setup code on first boot and prints it, with a QR code, in the serial log. Scan it in the Home app. The code is kept in a partition the factory reset leaves alone, so the QR does not change. Hold BOOT for 3 s to forget the Wi-Fi network; the board then waits for the ESP BLE Provisioning phone app. Hold it for 10 s for a factory reset, which clears pairings and brings the built-in network back.
 
-With a broker, Home Assistant discovers a doorbell event and a Door lock, and shows the board offline through a last-will topic. `homeassistant/android-doorbell.yaml` alerts an Android phone with an Unlock button.
+With a broker, Home Assistant discovers a doorbell event and a Door lock, and shows the board offline through a last-will topic. `homeassistant/android-doorbell.yaml` alerts an Android phone that opens the Door lock in the Home Assistant app.
 
 ## Layout
 
