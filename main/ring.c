@@ -7,7 +7,9 @@
 
 static const char *TAG = "Ring";
 
-#define POLL_MS 5
+// The tick is 10 ms (CONFIG_FREERTOS_HZ=100); a shorter delay rounds to 0 ticks and the task
+// would spin and starve the accessory task.
+#define POLL_MS 10
 
 static void ringTask(void *arg)
 {
