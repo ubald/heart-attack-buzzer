@@ -51,6 +51,24 @@ winget install --exact dorssel.usbipd-win
 
 Accept the administrator prompt, then open a new PowerShell window.
 
+On NixOS-WSL, enable USB/IP in the NixOS configuration first. Without it, `usbipd attach` fails with "The 'modprobe' command is unavailable".
+
+```nix
+wsl.usbip.enable = true;
+# Optional: attach the board automatically at boot
+wsl.usbip.autoAttach = [ "<BUSID>" ];
+```
+
+Then, in WSL, apply the configuration and restart WSL from Windows before attaching:
+
+```bash
+sudo nixos-rebuild switch
+```
+
+```powershell
+wsl --shutdown
+```
+
 1. Plug the board into its USB port, not the UART port.
 2. In PowerShell as administrator, run `usbipd list`. Find the USB JTAG/serial debug unit (hardware ID `303a:1001`) and note its BUSID.
 3. In the same administrator window, bind it:
